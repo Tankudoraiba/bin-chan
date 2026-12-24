@@ -13,15 +13,18 @@ from cryptography.fernet import Fernet
 from apscheduler.schedulers.background import BackgroundScheduler
 
 app = Flask(__name__)
-app.secret_key = os.urandom(24)
+app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
 
 # Configurations
 app.config['DATABASE'] = os.environ.get('DATABASE_URL', 'db.sqlite3')
 app.config['RATE_LIMIT'] = 50
 app.config['RATE_LIMIT_DURATION'] = 1  # minutes
+app.config['READ_RATE_LIMIT'] = 120
+app.config['READ_RATE_LIMIT_DURATION'] = 1  # minutes
 app.config['COOLDOWN_PERIOD'] = 5  # minutes
-app.config['session_cookie_httponly'] = True
-app.config['session_cookie_secure'] = True  # If using HTTPS
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('COOKIE_SECURE', 'true').lower() == 'true'
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 db_initialized = False
 logging.basicConfig(level=logging.WARNING)
@@ -89,6 +92,11 @@ def init_db():
         else:
             logger.info("Table 'texts' already exists.")
 
+        columns = {row['name'] for row in cursor.execute("PRAGMA table_info(texts)").fetchall()}
+        if 'kdf_salt' not in columns:
+            cursor.execute('ALTER TABLE texts ADD COLUMN kdf_salt TEXT')
+            db.commit()
+
         # Verify table creation
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='texts';")
         if cursor.fetchone():
@@ -104,7 +112,7 @@ def init_db():
         logger.error(f"Unexpected error during database initialization: {e}")
         raise
 
-def store_text(url_name, text, expiry_time, is_encrypted=False):
+def store_text(url_name, text, expiry_time, is_encrypted=False, kdf_salt=None):
     """Store text in the database, with optional encryption if a password is provided.
 
     Parameters:
@@ -114,7 +122,7 @@ def store_text(url_name, text, expiry_time, is_encrypted=False):
         is_encrypted (bool, optional): Whether the text is encrypted. Defaults to False.
     """
     db = get_db()
-    db.execute('INSERT INTO texts (id, content, expiry, is_encrypted) VALUES (?, ?, ?, ?)', (url_name, text, expiry_time, int(is_encrypted)))
+    db.execute('INSERT INTO texts (id, content, expiry, is_encrypted, kdf_salt) VALUES (?, ?, ?, ?, ?)', (url_name, text, expiry_time, int(is_encrypted), kdf_salt))
     db.commit()
 
 def fetch_text(url_name, password=None):
@@ -132,17 +140,17 @@ def fetch_text(url_name, password=None):
         If the text is not found or has expired, returns None.
     """
     db = get_db()
-    row = db.execute('SELECT content, expiry, is_encrypted FROM texts WHERE id = ?', (url_name,)).fetchone()
+    row = db.execute('SELECT content, expiry, is_encrypted, kdf_salt FROM texts WHERE id = ?', (url_name,)).fetchone()
     if row:
-        expiry_time = datetime.strptime(row['expiry'], '%Y-%m-%d %H:%M:%S.%f').replace(tzinfo=timezone.utc)
+        expiry_time = parse_expiry(row['expiry'])
         if datetime.now(timezone.utc) < expiry_time:
             content = row['content']
             if row['is_encrypted']:
                 if not password:
                     return {"error": "Password required!"}
                 try:
-                    return decrypt_text(content, password), expiry_time
-                except:
+                    return decrypt_text(content, password, row['kdf_salt']), expiry_time
+                except Exception:
                     return {"error": "Invalid password!"}
             return content, expiry_time
     return None
@@ -166,11 +174,12 @@ def encrypt_text(text, password):
     Returns:
         str: The encrypted text.
     """
-    key = derive_key_from_password(password)
+    salt = os.urandom(16)
+    key = derive_key_from_password(password, salt)
     fernet = Fernet(key)
-    return fernet.encrypt(text.encode()).decode()
+    return fernet.encrypt(text.encode()).decode(), base64.urlsafe_b64encode(salt).decode()
 
-def decrypt_text(encrypted_text, password):
+def decrypt_text(encrypted_text, password, salt=None):
     """Decrypt text using a password.
 
     Parameters:
@@ -180,11 +189,11 @@ def decrypt_text(encrypted_text, password):
     Returns:
         str: The decrypted text.
     """
-    key = derive_key_from_password(password)
+    key = derive_key_from_password(password, base64.urlsafe_b64decode(salt) if salt else None)
     fernet = Fernet(key)
     return fernet.decrypt(encrypted_text.encode()).decode()
 
-def derive_key_from_password(password):
+def derive_key_from_password(password, salt=None):
     """Derive a cryptographic key from a password.
 
     Parameters:
@@ -193,11 +202,22 @@ def derive_key_from_password(password):
     Returns:
         bytes: The derived key.
     """
-    key = hashlib.sha256(password.encode('utf-8')).digest()
+    if salt is None:  # Existing rows use the original derivation.
+        key = hashlib.sha256(password.encode('utf-8')).digest()
+    else:
+        key = hashlib.scrypt(password.encode('utf-8'), salt=salt, n=2**14, r=8, p=1, dklen=32)
     return base64.urlsafe_b64encode(key)
 
+def parse_expiry(value):
+    """Read ISO timestamps and the legacy naive timestamp format."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.strptime(value, '%Y-%m-%d %H:%M:%S.%f')
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
 # Rate Limiting
-def is_rate_limited(ip):
+def is_rate_limited(ip, limit=None, duration=None):
     """Check if the user with the given IP address is rate-limited.
 
     Parameters:
@@ -210,13 +230,15 @@ def is_rate_limited(ip):
     data = rate_limit_data[ip]
     timestamps = data["timestamps"]
 
-    while timestamps and timestamps[0] < now - timedelta(minutes=app.config['RATE_LIMIT_DURATION']):
+    limit = limit or app.config['RATE_LIMIT']
+    duration = duration or app.config['RATE_LIMIT_DURATION']
+    while timestamps and timestamps[0] < now - timedelta(minutes=duration):
         timestamps.pop(0)
 
     if data["last_limit_hit"] and now < data["last_limit_hit"] + timedelta(minutes=app.config['COOLDOWN_PERIOD']):
         return True
 
-    if len(timestamps) >= app.config['RATE_LIMIT']:
+    if len(timestamps) >= limit:
         data["last_limit_hit"] = now
         return True
 
@@ -228,8 +250,12 @@ def rate_limit(func):
     """
     @wraps(func)
     def wrapper(*args, **kwargs):
-        ip = request.remote_addr
-        if is_rate_limited(ip):
+        ip = request.remote_addr or 'unknown'
+        is_read = request.method == 'GET'
+        limit = app.config['READ_RATE_LIMIT'] if is_read else app.config['RATE_LIMIT']
+        duration = app.config['READ_RATE_LIMIT_DURATION'] if is_read else app.config['RATE_LIMIT_DURATION']
+        bucket = f'{ip}:{request.endpoint}:{request.method}'
+        if is_rate_limited(bucket, limit, duration):
             return jsonify({"error": "Too many requests. Please try again later"}), 429
         return func(*args, **kwargs)
     return wrapper
@@ -251,7 +277,7 @@ def get_expiry_time(expiry_option):
         '24h': timedelta(days=1),
         '7d': timedelta(days=7)
     }
-    expiry_time = datetime.now() + expiry_mapping.get(expiry_option, timedelta(minutes=10))
+    expiry_time = datetime.now(timezone.utc) + expiry_mapping.get(expiry_option, timedelta(minutes=10))
     return expiry_time.strftime('%Y-%m-%d %H:%M:%S.%f')
 
 def validate_password(session, request):
@@ -264,10 +290,7 @@ def validate_password(session, request):
     Returns:
         str: The validated password.
     """
-    password = request.form.get('password', '').strip()
-    if 'password' in session:
-        password = session.pop('password')
-    return password
+    return request.form.get('password', '').strip()
 
 # Scheduler Setup
 scheduler = BackgroundScheduler()
@@ -286,11 +309,23 @@ def ensure_db_initialized():
             init_db()
         db_initialized = True
 
+@app.after_request
+def add_ui_polish(response):
+    """Load shared accessibility and responsive styles on rendered HTML pages."""
+    if response.mimetype == 'text/html' and response.direct_passthrough is False:
+        body = response.get_data(as_text=True)
+        if '</head>' in body and 'css/polish.css' not in body:
+            body = body.replace('</head>', '<link rel="stylesheet" href="/static/css/polish.css">\n</head>', 1)
+        if '</body>' in body and 'js/polish.js' not in body:
+            body = body.replace('</body>', '<script src="/static/js/polish.js" defer></script>\n</body>', 1)
+            response.set_data(body)
+    return response
+
 @app.route('/', methods=['GET', 'POST'])
 @rate_limit
 def index():
     if request.method == 'POST':
-        text = request.form['text']
+        text = request.form.get('text', '')
         url_name = request.form.get('url_name', '').strip()
         expiry_option = request.form.get('expiry_option')
         password = request.form.get('password', '').strip()
@@ -313,12 +348,22 @@ def index():
         expiry_time = get_expiry_time(expiry_option)
 
         is_encrypted = False
+        kdf_salt = None
         if password:
-            text = encrypt_text(text, password)
+            text, kdf_salt = encrypt_text(text, password)
             is_encrypted = True
-            session['password'] = password
-
-        store_text(url_name, text, expiry_time, is_encrypted)
+        try:
+            db = get_db()
+            db.execute('BEGIN IMMEDIATE')
+            # An expired row may still exist until the periodic cleanup runs.
+            db.execute('DELETE FROM texts WHERE id = ? AND expiry < ?',
+                       (url_name, datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')))
+            db.execute('INSERT INTO texts (id, content, expiry, is_encrypted, kdf_salt) VALUES (?, ?, ?, ?, ?)',
+                       (url_name, text, expiry_time, int(is_encrypted), kdf_salt))
+            db.commit()
+        except sqlite3.IntegrityError:
+            get_db().rollback()
+            return jsonify({"error": "URL name already taken!"}), 400
 
         return jsonify({"url": url_for('show_text', url_name=url_name)}), 200
 
@@ -341,7 +386,7 @@ def show_text(url_name):
         remaining_time = (expiry_time - datetime.now(timezone.utc)).total_seconds()
         return render_template('shared_text.html', text=text, url_name=url_name, remaining_time=remaining_time)
     else:
-        return render_template('404.html'), 200
+        return render_template('404.html'), 404
 
 @app.route('/text/<url_name>', methods=['GET'])
 @rate_limit
@@ -378,9 +423,9 @@ def page_not_found(e):
 @app.errorhandler(Exception)
 def handle_exception(e):
     logging.error(f"Exception: {e}")
-    return jsonify({"error": str(e)}), 500
+    return jsonify({"error": "An unexpected error occurred. Please try again."}), 500
 
 if __name__ == '__main__':
     with app.app_context():
         init_db()
-    app.run(debug=True)
+    app.run(debug=False)
