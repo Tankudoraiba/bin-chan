@@ -309,18 +309,6 @@ def ensure_db_initialized():
             init_db()
         db_initialized = True
 
-@app.after_request
-def add_ui_polish(response):
-    """Load shared accessibility and responsive styles on rendered HTML pages."""
-    if response.mimetype == 'text/html' and response.direct_passthrough is False:
-        body = response.get_data(as_text=True)
-        if '</head>' in body and 'css/polish.css' not in body:
-            body = body.replace('</head>', '<link rel="stylesheet" href="/static/css/polish.css">\n</head>', 1)
-        if '</body>' in body and 'js/polish.js' not in body:
-            body = body.replace('</body>', '<script src="/static/js/polish.js" defer></script>\n</body>', 1)
-            response.set_data(body)
-    return response
-
 @app.route('/', methods=['GET', 'POST'])
 @rate_limit
 def index():
