@@ -8,8 +8,13 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from flask import Flask, g, jsonify, render_template, request
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.exceptions import HTTPException
+from argon2.low_level import Type as Argon2Type, hash_secret_raw
 
 app = Flask(__name__)
 app.config.update(
@@ -19,6 +24,7 @@ app.config.update(
     RATE_LIMIT=int(os.environ.get("RATE_LIMIT", "30")),
     RATE_LIMIT_WINDOW=int(os.environ.get("RATE_LIMIT_WINDOW", "60")),
     READ_RATE_LIMIT=int(os.environ.get("READ_RATE_LIMIT", "120")),
+    PASSWORD_READ_RATE_LIMIT=int(os.environ.get("PASSWORD_READ_RATE_LIMIT", "10")),
     TRUSTED_PROXY_COUNT=int(os.environ.get("TRUSTED_PROXY_COUNT", "0")),
     BURN_AFTER_READING=os.environ.get("BURN_AFTER_READING", "true").lower() == "true",
 )
@@ -89,8 +95,12 @@ def rate_limited(read=False):
             now = int(datetime.now(timezone.utc).timestamp())
             window = app.config["RATE_LIMIT_WINDOW"]
             limit = app.config["READ_RATE_LIMIT"] if read else app.config["RATE_LIMIT"]
+            if request.endpoint == "get_public_text" and request.headers.get("pswd"):
+                limit = app.config["PASSWORD_READ_RATE_LIMIT"]
             # Flask's remote_addr is used only for a short-lived limiter bucket.
             bucket = f"{request.remote_addr or 'unknown'}:{view.__name__}"
+            if request.endpoint == "get_public_text" and request.headers.get("pswd"):
+                bucket += ":password"
             db = get_db()
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM rate_events WHERE created_at < ?", (now - window,))
@@ -226,6 +236,57 @@ def get_paste_info(paste_id):
     if row is None:
         return jsonify(error="Paste not found or expired."), 404
     return jsonify(key_mode=row["key_mode"], expires_at=row["expires_at"])
+
+
+@app.get("/text/<paste_id>")
+@rate_limited(read=True)
+def get_public_text(paste_id):
+    """Terminal plaintext endpoint for public name links and explicit password-header use."""
+    if not ID_RE.fullmatch(paste_id):
+        return "Text not found or expired.", 404
+    db = get_db()
+    now = int(datetime.now(timezone.utc).timestamp())
+    row = db.execute("SELECT ciphertext, iv, salt, key_mode, burn_after_reading, expires_at FROM pastes WHERE id=? AND expires_at>?", (paste_id, now)).fetchone()
+    if row is None:
+        return "Text not found or expired.", 404
+    if row["key_mode"] not in ("name", "password"):
+        return "This paste is not available as plaintext. Use the browser or local client.", 403
+    try:
+        if row["key_mode"] == "name":
+            key = HKDF(algorithm=hashes.SHA256(), length=32,
+                       salt=b"bin-chan public link mode v1",
+                       info=b"bin-chan named paste key").derive(paste_id.encode("utf-8"))
+        else:
+            password = request.headers.get("pswd")
+            if not password:
+                return "A password is required in the pswd header.", 403
+            try:
+                password_bytes = password.encode("latin-1")
+            except UnicodeEncodeError:
+                return "Password header encoding is invalid.", 400
+            if len(password_bytes) < 12 or len(password_bytes) > 1024:
+                return "Password must be 12-1024 bytes.", 403
+            salt = base64.urlsafe_b64decode(row["salt"] + "=" * ((4 - len(row["salt"]) % 4) % 4))
+            password_key = hash_secret_raw(password_bytes, salt, time_cost=3, memory_cost=65536, parallelism=1, hash_len=32, type=Argon2Type.ID, version=19)
+            key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt,
+                       info=b"bin-chan paste key v1").derive(password_key)
+        ciphertext = base64.urlsafe_b64decode(row["ciphertext"] + "=" * ((4 - len(row["ciphertext"]) % 4) % 4))
+        plaintext = AESGCM(key).decrypt(base64.urlsafe_b64decode(row["iv"] + "=" * ((4 - len(row["iv"]) % 4) % 4)), ciphertext, None)
+        text = plaintext.decode("utf-8")
+    except (InvalidTag, UnicodeDecodeError, ValueError):
+        if row["key_mode"] == "password":
+            return "Password is incorrect or paste data is damaged.", 403
+        app.logger.error("Public paste decryption failed")
+        return "Paste data is damaged.", 500
+    if row["burn_after_reading"]:
+        db.execute("BEGIN IMMEDIATE")
+        exists = db.execute("SELECT 1 FROM pastes WHERE id=? AND expires_at>?", (paste_id, int(datetime.now(timezone.utc).timestamp()))).fetchone()
+        if exists is None:
+            db.execute("COMMIT")
+            return "Text not found or expired.", 404
+        db.execute("DELETE FROM pastes WHERE id=?", (paste_id,))
+        db.execute("COMMIT")
+    return text, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"}
 
 
 @app.cli.command("cleanup")
