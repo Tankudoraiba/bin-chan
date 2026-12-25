@@ -11,6 +11,7 @@ services:
       FLASK_ENV: production
       FLASK_DEBUG: '0'
       DATABASE_URL: /app/db/db.sqlite3
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
     volumes:
       - /var/db:/app/db
     restart: unless-stopped
@@ -29,6 +30,7 @@ services:
       FLASK_ENV: production
       FLASK_DEBUG: '0'
       DATABASE_URL: /app/db/db.sqlite3
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
     volumes:
       - /var/db:/app/db
     command: ["python", "cleanup.py"]

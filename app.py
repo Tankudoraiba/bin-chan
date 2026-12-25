@@ -11,12 +11,15 @@ from flask import Flask, request, render_template, url_for, jsonify, g, session,
 from cryptography.fernet import Fernet
 from apscheduler.schedulers.background import BackgroundScheduler
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
 
 # Configurations
 app.config['DATABASE'] = os.environ.get('DATABASE_URL', 'db.sqlite3')
+app.config['MAX_CONTENT_LENGTH'] = 64 * 1024
+app.config['TRUSTED_PROXY_COUNT'] = int(os.environ.get('TRUSTED_PROXY_COUNT', '0'))
 app.config['RATE_LIMIT'] = 50
 app.config['RATE_LIMIT_DURATION'] = 1  # minutes
 app.config['READ_RATE_LIMIT'] = 120
@@ -25,6 +28,8 @@ app.config['COOLDOWN_PERIOD'] = 5  # minutes
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SECURE'] = os.environ.get('COOKIE_SECURE', 'true').lower() == 'true'
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+if app.config['TRUSTED_PROXY_COUNT'] > 0:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config['TRUSTED_PROXY_COUNT'], x_proto=app.config['TRUSTED_PROXY_COUNT'])
 
 db_initialized = False
 logging.basicConfig(level=logging.WARNING)
@@ -90,10 +95,12 @@ def init_db():
                 created_at TEXT NOT NULL
             );''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_rate_limit_events_bucket_time ON rate_limit_events (bucket, created_at)')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_rate_limit_events_time ON rate_limit_events (created_at)')
         cursor.execute('''CREATE TABLE IF NOT EXISTS rate_limit_blocks (
                 bucket TEXT PRIMARY KEY,
                 blocked_at TEXT NOT NULL
             );''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_rate_limit_blocks_time ON rate_limit_blocks (blocked_at)')
 
         columns = {row['name'] for row in cursor.execute("PRAGMA table_info(texts)").fetchall()}
         if 'kdf_salt' not in columns:
@@ -161,6 +168,12 @@ def fetch_text(url_name, password=None):
             return content, expiry_time
     return None
 
+def delete_texts_matching_expiry_snapshot(db, expired_rows):
+    """Delete only the same expired rows seen by the cleanup scan."""
+    if expired_rows:
+        db.executemany('DELETE FROM texts WHERE id = ? AND expiry IS ?', expired_rows)
+
+
 def delete_expired_texts():
     """Delete expired texts from the database.
     """
@@ -175,9 +188,9 @@ def delete_expired_texts():
             except (TypeError, ValueError):
                 is_expired = True
             if is_expired:
-                expired_ids.append((row['id'],))
+                expired_ids.append((row['id'], row['expiry']))
         if expired_ids:
-            db.executemany('DELETE FROM texts WHERE id = ?', expired_ids)
+            delete_texts_matching_expiry_snapshot(db, expired_ids)
             logger.info("Removed %d expired or invalid text rows", len(expired_ids))
 
         max_window_minutes = max(app.config['RATE_LIMIT_DURATION'], app.config['READ_RATE_LIMIT_DURATION'])
@@ -260,11 +273,13 @@ def is_rate_limited(bucket, limit=None, duration=None):
     blocked_cutoff = (now - timedelta(minutes=app.config['COOLDOWN_PERIOD'])).strftime('%Y-%m-%d %H:%M:%S.%f')
     db = get_db()
     db.execute('BEGIN IMMEDIATE')
-    db.execute('DELETE FROM rate_limit_events WHERE created_at < ?', (cutoff,))
-    db.execute('DELETE FROM rate_limit_blocks WHERE blocked_at < ?', (blocked_cutoff,))
-    if db.execute('SELECT 1 FROM rate_limit_blocks WHERE bucket = ?', (bucket,)).fetchone():
-        db.commit()
-        return True
+    db.execute('DELETE FROM rate_limit_events WHERE bucket = ? AND created_at < ?', (bucket, cutoff))
+    block = db.execute('SELECT blocked_at FROM rate_limit_blocks WHERE bucket = ?', (bucket,)).fetchone()
+    if block:
+        if block['blocked_at'] >= blocked_cutoff:
+            db.commit()
+            return True
+        db.execute('DELETE FROM rate_limit_blocks WHERE bucket = ?', (bucket,))
 
     count = db.execute('SELECT COUNT(*) FROM rate_limit_events WHERE bucket = ? AND created_at >= ?', (bucket, cutoff)).fetchone()[0]
     if count >= limit:
@@ -360,8 +375,10 @@ def index():
         else:
             url_name = uuid.uuid4().hex[:12]
 
-        if password and len(password) < 3:
-            return jsonify({"error": "Password must be at least 3 characters long."}), 400
+        if password and len(password) < 12:
+            return jsonify({"error": "Password must be at least 12 characters long."}), 400
+        if len(password) > 1024:
+            return jsonify({"error": "Password must be 1024 characters or fewer."}), 400
 
         try:
             expiry_time = get_expiry_time(expiry_option)

@@ -15,6 +15,8 @@ Bin-chan is a lightweight web application for securely sharing text snippets wit
 5. **Alternate Endpoint**: Users can get the content of the share as plain text for cli aplications. Link changes to https://example.com/text/sharename 
 6. **Password Lock and Encryption in Database**: Users can lock share with password. Additionaly it will be encrypted in database, in this way it will not be redable for server admin. Users can pass password in curl if they need it in cli with header, like this: curl -H "pswd: password" https://example.com/text/sharename
 
+New passwords must be at least 12 characters and no more than 1024 characters. When the app is behind a trusted reverse proxy, set `TRUSTED_PROXY_COUNT` to the number of proxy hops that add forwarded headers. Leave it at `0` when the app is accessed directly.
+
 ### Prerequisites
 
 Make sure you have the following installed on your system:
