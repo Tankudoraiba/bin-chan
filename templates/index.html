@@ -61,10 +61,11 @@
                     <input type="password" name="password" placeholder="Password (optional)">
                     <div class="buttons">
                         <label class="visually-hidden" for="expiryOption">Expiry time</label>
-                        <input type="text" name="expiry_option" id="expiryOption" class="expiry-input" value="10m" required maxlength="40" pattern="[0-9a-zA-Z ,]+" title="Enter a duration such as 10m, 90 minutes, or 1d 2h (maximum 7 days)." aria-describedby="expiryHint">
+                        <span class="expiry-frame">
+                            <input type="text" name="expiry_option" id="expiryOption" class="expiry-input" value="10m" required maxlength="40" aria-label="Expiry time">
+                        </span>
                         <button type="submit">Share Text</button>
                     </div>
-                    <div id="expiryHint" class="expiry-hint">Examples: 10m, 90 minutes, 2h 30m. Maximum: 7 days.</div>
                 </form>
                 <div id="errorPopup" class="popup" style="display:none;">
                     <span id="errorMessage"></span>

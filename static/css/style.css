@@ -240,30 +240,37 @@ button:hover,
 
 .expiry-input {
     box-sizing: border-box;
-    width: 120px !important;
-    min-width: 120px;
-    height: 40px;
-    max-height: 40px;
+    display: block;
+    width: 108px !important;
+    min-width: 0;
+    height: 28px;
+    max-height: 28px;
     margin: 0 !important;
-    padding: 0 10px !important;
+    padding: 2px 6px !important;
     border: 0 !important;
-    border-radius: 12px !important;
-    background-color: #b80000 !important;
-    color: #fff !important;
+    border-radius: 7px !important;
+    background-color: #a6a6a6 !important;
+    color: #121212 !important;
     font-size: 16px;
     font-weight: bold;
     text-align: center;
+}
+
+.expiry-frame {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 120px;
+    height: 40px;
+    padding: 5px;
+    border-radius: 12px;
+    background-color: #b80000;
     box-shadow: 0 1px 3px rgba(0, 0, 0, .1);
 }
 
-.expiry-input:hover {
-    background-color: #960000 !important;
-}
-
-.expiry-hint {
-    margin-top: 8px;
-    color: mintcream;
-    font-size: 13px;
+.expiry-frame:hover {
+    background-color: #960000;
 }
 
 /* Hide the native select visually but keep it in the DOM for form submission */

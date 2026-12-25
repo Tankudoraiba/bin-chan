@@ -340,7 +340,7 @@ def index():
         try:
             expiry_time = get_expiry_time(expiry_option)
         except ValueError:
-            return jsonify({"error": "Choose a valid expiry time."}), 400
+            return jsonify({"error": "Enter a duration like 10m, 90 minutes, or 2h 30m. The allowed range is 1 minute to 7 days."}), 400
 
         is_encrypted = False
         kdf_salt = None
