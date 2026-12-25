@@ -19,16 +19,34 @@ function showNotice(message) {
 function showCountdown(expiresAt) {
   countdown.hidden = false;
   const timer = document.querySelector('#timer');
+  let intervalId;
   const update = () => {
-    let remaining = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
+    const remainingSeconds = expiresAt - Date.now() / 1000;
+    if (remainingSeconds <= 0) {
+      clearInterval(intervalId);
+      output.textContent = '';
+      output.hidden = true;
+      actions.hidden = true;
+      form.hidden = true;
+      countdown.hidden = true;
+      showNotice('This paste has expired.');
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+      return false;
+    }
+    let remaining = Math.floor(remainingSeconds);
     const days = Math.floor(remaining / 86400); remaining %= 86400;
     const hours = Math.floor(remaining / 3600); remaining %= 3600;
     const minutes = Math.floor(remaining / 60); const seconds = remaining % 60;
     timer.textContent = `${days ? `${days}d ` : ''}${hours ? `${hours}h ` : ''}${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`;
-    if (expiresAt <= Date.now() / 1000) showNotice('This paste has expired.');
+    return true;
   };
-  update();
-  setInterval(update, 1000);
+  const refreshOnReturn = () => {
+    if (document.visibilityState === 'visible') update();
+  };
+  if (update()) {
+    intervalId = setInterval(update, 1000);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+  }
 }
 
 function showPlaintext(text) {
