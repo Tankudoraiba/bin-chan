@@ -1,176 +1,22 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description"
-        content="Bin-chan, a bin share like Pastebin, but it forgets! Share and auto-delete text with custom expiration">
-    <meta name="keywords"
-        content="text bin, Pastebin alternative, auto-delete text, share text, shared bin, temporary text storage, expire text, private text sharing, disposable text sharing, anonymous text bin, secure text sharing, ephemeral text storage, Bin-chan, self-deleting text, code snippets, notes sharing, encrypted text bin, timed text deletion, short-term text sharing, share notes securely, secure online notepad">
-    <link rel="canonical" href="{{ url_for('index', _external=True) }}">
-    <!-- Open Graph meta tags -->
-    <meta property="og:title" content="Bin-chan | A Forgetful Text Bin">
-    <meta property="og:description" content="Someone shared a bin with you">
-    <meta property="og:image" content="{{ url_for('static', filename='images/og_logo.png') }}">
-    <meta property="og:logo" content="{{ url_for('static', filename='images/web-app-manifest-512x512.png') }}" />
-    <meta property="og:url" content="{{ url_for('index', _external=True) }}">
-    <meta property="og:type" content="website">
-    <!-- Twitter Card meta tags -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Bin-chan | A Forgetful Text Bin">
-    <meta name="twitter:description" content="Someone shared a bin with you">
-    <meta name="twitter:image" content="{{ url_for('static', filename='images/og_logo.png') }}">
-    <!-- Google Verification -->
-    <meta name="google-site-verification" content="e6uZRl4dzIQV8N8ylkx9dU7eO215TgM21Ckp5rwMeVs">
-    <!-- Theme Color -->
-    <meta name="theme-color" content="#4d4d4d">
-    <title>Bin-chan | Use bin</title>
-    <!-- Stylesheets and Fonts -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="preload" href="{{ url_for('static', filename='css/style.css') }}" as="style">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&display=swap"
-        rel="stylesheet">
-    <!-- Favicon and App Icons -->
-    <link rel="icon" type="image/png" href="/static/images/favicon-48x48.png" sizes="48x48">
-    <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="shortcut icon" href="/static/images/favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="/static/images/apple-touch-icon.png">
-    <meta name="apple-mobile-web-app-title" content="Bin-chan">
-    <link rel="manifest" href="/static/images/site.webmanifest">
-    <!-- JavaScript -->
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-</head>
-
-<body>
-    <main class="content">
-        <div class="container">
-            <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Logo" class="logo">
-            <div class="text-box" id="text-to-copy">{{ text | e }}</div>
-            <div class="buttons">
-                <button class="copy-link-button" onclick="copyLink()">Link</button>
-                <button class="copy-button" onclick="copyText()">Copy</button>
-                <button class="return-button" onclick="Return()">Home</button>
-            </div>
-            <div id="countdown-timer" class="countdown-timer">Time remaining: <span id="timer"></span></div>
-        </div>
-    </main>
-    <footer class="footer">
-        Made by drunk Tanku |<a href="https://github.com/tankudoraiba/bin-chan" target="_blank">GitHub</a>
-    </footer>
-    <script>
-        function copyText() {
-            // Select the text content
-            const textToCopy = document.getElementById("text-to-copy").innerText;
-
-            // Create a temporary textarea to copy the text
-            const tempTextArea = document.createElement("textarea");
-            tempTextArea.value = textToCopy;
-            document.body.appendChild(tempTextArea);
-
-            // Select and copy the text from the temporary textarea
-            tempTextArea.select();
-            document.execCommand("copy");
-
-            // Remove the temporary textarea
-            document.body.removeChild(tempTextArea);
-
-            // Change button color
-            const copyButton = document.querySelector('.copy-button');
-            copyButton.classList.add('green-bg');
-            copyButton.classList.add('no-hover');
-            setTimeout(() => {
-                copyButton.classList.remove('green-bg');
-                copyButton.classList.remove('no-hover');
-            }, 500);
-        }
-
-        function Return() {
-            // Redirect to the main page
-            window.location.href = '/'; // Change '/' to the appropriate URL if needed
-        }
-
-        function copyLink() {
-            const url = window.location.href; // Get the current page URL
-            navigator.clipboard.writeText(url)
-                .then(() => {
-                    // Change button color
-                    const linkButton = document.querySelector('.copy-link-button');
-                    linkButton.classList.add('green-bg'); // Add the new background class
-
-                    // Temporarily disable the hover effect
-                    linkButton.classList.add('no-hover');
-                    setTimeout(() => {
-                        linkButton.classList.remove('green-bg'); // Remove the background class
-                        linkButton.classList.remove('no-hover'); // Re-enable the hover effect
-                    }, 500);
-                })
-                .catch(err => {
-                    console.error("Could not copy text: ", err);
-                });
-        }
-
-        // Function to check for updates to the shared text
-        const remainingTime = {{ remaining_time| int }}; // Time remaining in seconds
-
-        // Countdown logic
-        function startCountdown(duration) {
-            let timer = duration;
-            const countdownElement = document.getElementById("timer");
-
-            const countdownInterval = setInterval(() => {
-                const days = Math.floor(timer / (24 * 60 * 60));
-                const hours = Math.floor((timer % (24 * 60 * 60)) / (60 * 60));
-                const minutes = Math.floor((timer % (60 * 60)) / 60);
-                const seconds = timer % 60;
-
-                countdownElement.textContent =
-                    (days > 0 ? days + "d " : "") +
-                    (hours > 0 ? hours + "h " : "") +
-                    (minutes < 10 ? "0" : "") + minutes + "m " +
-                    (seconds < 10 ? "0" : "") + seconds + "s";
-
-                if (--timer < 0) {
-                    clearInterval(countdownInterval);
-                    location.reload();  // Refresh the page when countdown reaches 0
-                }
-            }, 1000);
-        }
-
-        // Initialize the countdown with the remaining time
-        startCountdown(remainingTime);
-
-        let isNavigatingAway = false;
-        let lastReloadTime = Date.now(); // Track the last time the page was reloaded
-
-        // Track if the user is navigating away from the page
-        window.addEventListener("beforeunload", function () {
-            isNavigatingAway = true;
-        });
-
-        document.addEventListener("visibilitychange", function () {
-            const currentTime = Date.now();
-
-            // Only refresh if the tab is visible, the user is not navigating away,
-            // and at least 60 seconds have passed since the last refresh
-            if (
-                document.visibilityState === "visible" &&
-                !isNavigatingAway &&
-                currentTime - lastReloadTime > 60000 // 60 seconds interval, adjust as needed
-            ) {
-                location.reload(); // Refresh the page
-                lastReloadTime = currentTime; // Update the last reload time
-            }
-
-            // Reset the navigation flag when the tab becomes visible again
-            if (document.visibilityState === "visible") {
-                isNavigatingAway = false;
-            }
-        });
-    </script>
-</body>
-
-</html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#4d4d4d"><title>Bin-chan | Use bin</title><link rel="stylesheet" href="/static/css/style.css"><script type="module" src="/static/js/read.js"></script></head>
+<body data-paste-id="{{ paste_id }}">
+  <main class="content"><div class="container">
+    <img src="/static/images/logo.png" alt="Logo" class="logo">
+    <div id="status" class="popup" role="status" aria-live="polite"></div>
+    <form id="unlock-form" hidden>
+      <input id="password" type="password" placeholder="Enter password" autocomplete="off" maxlength="1024" required>
+      <div class="buttons"><a class="return-button" href="/">Home</a><button type="submit">Unlock</button></div>
+    </form>
+    <pre id="paste-content" class="text-box" hidden></pre>
+    <div id="paste-actions" class="buttons" hidden>
+      <button id="copy-link" class="copy-link-button" type="button">Link</button>
+      <button id="copy-text" class="copy-button" type="button">Copy</button>
+      <a class="return-button" href="/">Home</a>
+    </div>
+    <div id="countdown-timer" class="countdown-timer" hidden>Time remaining: <span id="timer"></span></div>
+    <a id="home-link" class="return-button" href="/" hidden>Home</a>
+  </div></main>
+  <footer class="footer">Made by drunk Tanku |<a href="https://github.com/tankudoraiba/bin-chan">GitHub</a></footer>
+</body></html>

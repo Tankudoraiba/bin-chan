@@ -1,0 +1,1 @@
+{"private":true,"type":"module","scripts":{"test:crypto":"node --test tests/test_crypto.mjs"}}

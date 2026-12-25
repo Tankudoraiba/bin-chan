@@ -1,35 +1,10 @@
-# Use an official Python runtime as a parent image
 FROM python:3.13-alpine
-
-# Set environment variables to run Flask in production
-ENV FLASK_APP=app.py
-ENV FLASK_ENV=production
-ENV FLASK_DEBUG=0
-ENV TZ=UTC
-
-# Set the working directory
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATABASE_URL=/data/bin-chan.sqlite3
 WORKDIR /app
-
-# Copy requirements.txt first to leverage Docker cache
-COPY requirements.txt ./
-
-# Install runtime utilities
-RUN apk add --no-cache curl tzdata \
-    && cp /usr/share/zoneinfo/${TZ} /etc/localtime \
-    && echo "${TZ}" > /etc/timezone
-
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Copy application files into the container with correct ownership
-COPY . .
-
-# Expose the port
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt && adduser -D -H appuser && mkdir -p /data && chown appuser:appuser /data
+COPY --chown=appuser:appuser . .
+USER appuser
 EXPOSE 1972
-
-# Basic HTTP healthcheck using curl
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD curl -f http://127.0.0.1:1972/ || exit 1
-
-# Command to start the application with gunicorn for production
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:1972/').read()" || exit 1
 CMD ["gunicorn", "--bind", "0.0.0.0:1972", "--workers", "2", "--threads", "4", "app:app"]

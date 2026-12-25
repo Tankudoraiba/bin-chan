@@ -1,134 +1,39 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description"
-        content="Bin-chan, a bin share like Pastebin, but it forgets! Share and auto-delete text with custom expiration">
-    <meta name="keywords"
-        content="text bin, Pastebin alternative, auto-delete text, share text, shared bin, temporary text storage, expire text, private text sharing, disposable text sharing, anonymous text bin, secure text sharing, ephemeral text storage, Bin-chan, self-deleting text, code snippets, notes sharing, encrypted text bin, timed text deletion, short-term text sharing, share notes securely, secure online notepad">
-    <link rel="canonical" href="{{ url_for('index', _external=True) }}">
-    <!-- Open Graph meta tags -->
-    <meta property="og:title" content="Bin-chan | A Forgetful Text Bin">
-    <meta property="og:description"
-        content="A bin share like Pastebin, but it forgets! Share text with custom expiry options">
-    <meta property="og:image" content="{{ url_for('static', filename='images/og_logo.png') }}">
-    <meta property="og:logo" content="{{ url_for('static', filename='images/web-app-manifest-512x512.png') }}" />
-    <meta property="og:url" content="{{ url_for('index', _external=True) }}">
-    <meta property="og:type" content="website">
-    <!-- Twitter Card meta tags -->
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Bin-chan | A Forgetful Text Bin">
-    <meta name="twitter:description"
-        content="A bin share like Pastebin, but it forgets! Share text with custom expiry options">
-    <meta name="twitter:image" content="{{ url_for('static', filename='images/og_logo.png') }}">
-    <!-- Google Verification -->
-    <meta name="google-site-verification" content="e6uZRl4dzIQV8N8ylkx9dU7eO215TgM21Ckp5rwMeVs">
-    <!-- Theme Color -->
-    <meta name="theme-color" content="#4d4d4d">
-    <title>Bin-chan | Fill bin</title>
-    <!-- Stylesheets and Fonts -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="preload" href="{{ url_for('static', filename='css/style.css') }}" as="style">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&display=swap"
-        rel="stylesheet">
-    <!-- Favicon and App Icons -->
-    <link rel="icon" type="image/png" href="/static/images/favicon-48x48.png" sizes="48x48">
-    <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg">
-    <link rel="shortcut icon" href="/static/images/favicon.ico">
-    <link rel="apple-touch-icon" sizes="180x180" href="/static/images/apple-touch-icon.png">
-    <meta name="apple-mobile-web-app-title" content="Bin-chan">
-    <link rel="manifest" href="/static/images/site.webmanifest">
-    <!-- JavaScript -->
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#4d4d4d"><title>Bin-chan | Fill bin</title>
+  <link rel="stylesheet" href="/static/css/style.css"><script type="module" src="/static/js/create.js"></script>
 </head>
-
 <body>
-
-        <h1 class="visually-hidden">Bin-chan | A Forgetful Text Bin</h1>
-        <main class="content">
-            <div class="container">
-                <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Logo" class="logo">
-                <form id="textForm">
-                    <textarea name="text" placeholder="Enter your text..." maxlength="6000" required></textarea><br>
-                    <div id="charCount">0/6000</div>
-                    <input type="text" name="url_name" placeholder="Custom URL (optional)">
-                    <input type="password" name="password" placeholder="Password (optional)" minlength="12" maxlength="1024" autocomplete="new-password">
-                    <div class="buttons">
-                        <label class="visually-hidden" for="expiryOption">Expiry time</label>
-                        <input type="text" name="expiry_option" id="expiryOption" class="expiry-input" value="10m" required maxlength="40" aria-label="Expiry time">
-                        <button type="submit">Share Text</button>
-                    </div>
-                </form>
-                <div id="errorPopup" class="popup" style="display:none;">
-                    <span id="errorMessage"></span>
-                </div>
-            </div>
-        </main>
-        <footer class="footer">
-            Made by drunk Tanku |<a href="https://github.com/tankudoraiba/bin-chan" target="_blank">GitHub</a>
-        </footer>
-
-        <script>
-            $(document).ready(function () {
-                $('#textForm').on('submit', function (event) {
-                    event.preventDefault();
-
-                    const $submitButton = $('#textForm button[type="submit"]');
-                    $submitButton.prop('disabled', true).text('Sharing...');
-                    $.ajax({
-                        type: 'POST',
-                        url: '/',
-                        data: $(this).serialize(),
-                        success: function (response) {
-                            if (response.url) {
-                                // Directly redirect to the shared text if the user created it
-                                window.location.href = response.url; // Redirect to the new URL
-                            } else {
-                                // Handle other success cases if needed
-                            }
-                        },
-
-                        error: function (xhr) {
-                            // Handle error response
-                            const message = xhr.responseJSON && xhr.responseJSON.error
-                                ? xhr.responseJSON.error
-                                : 'Could not reach the server. Please try again.';
-                            $('#errorMessage').text(message);
-                            $('#errorPopup').show(); // Show the popup
-
-                            // Make the error popup disappear after 5 seconds with fade out
-                            setTimeout(function () {
-                                $('#errorPopup').fadeOut(4000); // Fades out over 4 seconds
-                            }, 1000); // Starts fade-out after 1 second
-                        },
-                        complete: function () {
-                            $submitButton.prop('disabled', false).text('Share Text');
-                        }
-                    });
-                });
-
-                // Character counting functionality
-                $('textarea[name="text"]').on('input', function () {
-                    let charCount = $(this).val().length;
-                    let maxCharCount = 6000;
-                    let charCountElement = $('#charCount');
-                    charCountElement.text(charCount + '/6000');
-
-                    // Change color if character count exceeds 6000
-                    if (charCount >= maxCharCount) {
-                        charCountElement.css('color', '#b80000');
-                    } else {
-                        charCountElement.css('color', '');
-                    }
-                });
-            });
-        </script>
-
-    </body>
-
-</html>
+  <h1 class="visually-hidden">Bin-chan | A Forgetful Text Bin</h1>
+  <main class="content"><div class="container">
+    <img src="/static/images/logo.png" alt="Logo" class="logo">
+    <form id="textForm">
+      <textarea id="pasteText" name="text" placeholder="Enter your text..." maxlength="6000" required></textarea><br>
+      <div id="charCount">0/6000</div>
+      <input id="customId" type="text" placeholder="Custom URL (optional)" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <input id="password" type="password" name="password" placeholder="Password (optional, 12+ characters)" minlength="12" maxlength="1024" autocomplete="new-password">
+      <div class="buttons">
+        <label class="visually-hidden" for="expiryOption">Expiry time</label>
+        <input type="text" name="expiry_option" id="expiryOption" class="expiry-input" value="10m" required maxlength="40" aria-label="Expiry time">
+        <span class="burn-control">
+          <button id="burn" class="burn-toggle" type="button" aria-pressed="false" aria-label="Burn after first retrieval, off"><span class="burn-thumb" aria-hidden="true"></span></button>
+          <button id="burn-help-trigger" class="burn-label" type="button" aria-label="Burn after first retrieval information" aria-describedby="burn-help" aria-expanded="false">BURN</button>
+          <span id="burn-help" class="burn-tooltip" role="tooltip">Click to turn burn after first retrieval on or off. When on, opening the link deletes the paste. Closing the page before reading means losing it.</span>
+        </span>
+        <button type="submit">Share Text</button>
+      </div>
+    </form>
+    <div id="shareResult" hidden>
+      <p>Your paste is ready to share.</p>
+      <input id="shareUrl" type="text" readonly aria-label="Complete share link">
+      <div class="buttons">
+        <button id="copy-share-link" type="button">Copy Link</button>
+        <button id="new-paste" type="button">New Paste</button>
+      </div>
+    </div>
+    <div id="errorPopup" class="popup" role="status" aria-live="polite"></div>
+  </div></main>
+  <footer class="footer">Made by drunk Tanku |<a href="https://github.com/tankudoraiba/bin-chan">GitHub</a></footer>
+</body></html>
