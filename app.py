@@ -277,7 +277,9 @@ def get_expiry_time(expiry_option):
         '24h': timedelta(days=1),
         '7d': timedelta(days=7)
     }
-    expiry_time = datetime.now(timezone.utc) + expiry_mapping.get(expiry_option, timedelta(minutes=10))
+    if expiry_option not in expiry_mapping:
+        raise ValueError("Invalid expiry option")
+    expiry_time = datetime.now(timezone.utc) + expiry_mapping[expiry_option]
     return expiry_time.strftime('%Y-%m-%d %H:%M:%S.%f')
 
 def validate_password(session, request):
@@ -325,15 +327,15 @@ def index():
             if not re.match("^[a-zA-Z0-9_-]*$", url_name) or len(url_name) < 3 or len(url_name) > 40:
                 return jsonify({"error": "Invalid URL name! Must be 3-40 characters, consisting of letters, numbers, underscores, and hyphens."}), 400
         else:
-            url_name = str(uuid.uuid4())[:8]
-
-        if fetch_text(url_name):
-            return jsonify({"error": "URL name already taken!"}), 400
+            url_name = uuid.uuid4().hex[:12]
 
         if password and len(password) < 3:
             return jsonify({"error": "Password must be at least 3 characters long."}), 400
 
-        expiry_time = get_expiry_time(expiry_option)
+        try:
+            expiry_time = get_expiry_time(expiry_option)
+        except ValueError:
+            return jsonify({"error": "Choose a valid expiry time."}), 400
 
         is_encrypted = False
         kdf_salt = None
@@ -346,8 +348,15 @@ def index():
             # An expired row may still exist until the periodic cleanup runs.
             db.execute('DELETE FROM texts WHERE id = ? AND expiry < ?',
                        (url_name, datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')))
-            db.execute('INSERT INTO texts (id, content, expiry, is_encrypted, kdf_salt) VALUES (?, ?, ?, ?, ?)',
-                       (url_name, text, expiry_time, int(is_encrypted), kdf_salt))
+            for attempt in range(5):
+                try:
+                    db.execute('INSERT INTO texts (id, content, expiry, is_encrypted, kdf_salt) VALUES (?, ?, ?, ?, ?)',
+                               (url_name, text, expiry_time, int(is_encrypted), kdf_salt))
+                    break
+                except sqlite3.IntegrityError:
+                    if request.form.get('url_name', '').strip() or attempt == 4:
+                        raise
+                    url_name = uuid.uuid4().hex[:12]
             db.commit()
         except sqlite3.IntegrityError:
             get_db().rollback()
