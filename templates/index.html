@@ -49,13 +49,12 @@
 
 <body>
 
-    <body>
         <h1 class="visually-hidden">Bin-chan | A Forgetful Text Bin</h1>
         <main class="content">
             <div class="container">
                 <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Logo" class="logo">
                 <form id="textForm">
-                    <textarea name="text" placeholder="Enter your text..." required></textarea><br>
+                    <textarea name="text" placeholder="Enter your text..." maxlength="6000" required></textarea><br>
                     <div id="charCount">0/6000</div>
                     <input type="text" name="url_name" placeholder="Custom URL (optional)">
                     <input type="password" name="password" placeholder="Password (optional)">
@@ -81,6 +80,8 @@
                 $('#textForm').on('submit', function (event) {
                     event.preventDefault();
 
+                    const $submitButton = $('#textForm button[type="submit"]');
+                    $submitButton.prop('disabled', true).text('Sharing...');
                     $.ajax({
                         type: 'POST',
                         url: '/',
@@ -96,13 +97,19 @@
 
                         error: function (xhr) {
                             // Handle error response
-                            $('#errorMessage').text(xhr.responseJSON.error); // Set the error message
+                            const message = xhr.responseJSON && xhr.responseJSON.error
+                                ? xhr.responseJSON.error
+                                : 'Could not reach the server. Please try again.';
+                            $('#errorMessage').text(message);
                             $('#errorPopup').show(); // Show the popup
 
                             // Make the error popup disappear after 5 seconds with fade out
                             setTimeout(function () {
                                 $('#errorPopup').fadeOut(4000); // Fades out over 4 seconds
                             }, 1000); // Starts fade-out after 1 second
+                        },
+                        complete: function () {
+                            $submitButton.prop('disabled', false).text('Share Text');
                         }
                     });
                 });
@@ -115,7 +122,7 @@
                     charCountElement.text(charCount + '/6000');
 
                     // Change color if character count exceeds 6000
-                    if (charCount > maxCharCount) {
+                    if (charCount >= maxCharCount) {
                         charCountElement.css('color', '#b80000');
                     } else {
                         charCountElement.css('color', '');

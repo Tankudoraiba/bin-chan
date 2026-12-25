@@ -6,11 +6,11 @@ import hashlib
 import logging
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from collections import defaultdict
 from functools import wraps
-from flask import Flask, request, render_template, url_for, jsonify, g, session, send_from_directory
+from flask import Flask, request, render_template, url_for, jsonify, g, session, send_from_directory, make_response
 from cryptography.fernet import Fernet
 from apscheduler.schedulers.background import BackgroundScheduler
+from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY') or os.urandom(32)
@@ -29,8 +29,6 @@ app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 db_initialized = False
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger(__name__)
-rate_limit_data = defaultdict(
-    lambda: {"timestamps": [], "last_limit_hit": None})
 
 # Database Operations
 def get_db():
@@ -79,29 +77,32 @@ def init_db():
         cursor.execute("PRAGMA foreign_keys = ON;")
         logger.info("Foreign key constraints enabled.")
 
-        # Check if table exists
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='texts';")
-        if not cursor.fetchone():
-            logger.info("Creating 'texts' table...")
-            cursor.execute('''CREATE TABLE texts (
+        # Serialize first-run schema creation across workers.
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute('''CREATE TABLE IF NOT EXISTS texts (
                 id TEXT PRIMARY KEY,
                 content TEXT NOT NULL,
                 expiry TEXT,
                 is_encrypted INTEGER DEFAULT 0
             );''')
-            db.commit()
-            logger.info("Table 'texts' created successfully.")
-        else:
-            logger.info("Table 'texts' already exists.")
+        cursor.execute('''CREATE TABLE IF NOT EXISTS rate_limit_events (
+                bucket TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_rate_limit_events_bucket_time ON rate_limit_events (bucket, created_at)')
+        cursor.execute('''CREATE TABLE IF NOT EXISTS rate_limit_blocks (
+                bucket TEXT PRIMARY KEY,
+                blocked_at TEXT NOT NULL
+            );''')
 
         columns = {row['name'] for row in cursor.execute("PRAGMA table_info(texts)").fetchall()}
         if 'kdf_salt' not in columns:
             cursor.execute('ALTER TABLE texts ADD COLUMN kdf_salt TEXT')
-            db.commit()
 
         # Verify table creation
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='texts';")
         if cursor.fetchone():
+            db.commit()
             logger.info("Database initialized successfully.")
         else:
             logger.error("Table creation failed - table not found after creation attempt!")
@@ -144,7 +145,10 @@ def fetch_text(url_name, password=None):
     db = get_db()
     row = db.execute('SELECT content, expiry, is_encrypted, kdf_salt FROM texts WHERE id = ?', (url_name,)).fetchone()
     if row:
-        expiry_time = parse_expiry(row['expiry'])
+        try:
+            expiry_time = parse_expiry(row['expiry'])
+        except (TypeError, ValueError):
+            return None
         if datetime.now(timezone.utc) < expiry_time:
             content = row['content']
             if row['is_encrypted']:
@@ -162,7 +166,24 @@ def delete_expired_texts():
     """
     with app.app_context():
         db = get_db()
-        db.execute('DELETE FROM texts WHERE expiry < ?', (datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f'),))
+        now = datetime.now(timezone.utc)
+        rows = db.execute('SELECT id, expiry FROM texts').fetchall()
+        expired_ids = []
+        for row in rows:
+            try:
+                is_expired = parse_expiry(row['expiry']) <= now
+            except (TypeError, ValueError):
+                is_expired = True
+            if is_expired:
+                expired_ids.append((row['id'],))
+        if expired_ids:
+            db.executemany('DELETE FROM texts WHERE id = ?', expired_ids)
+
+        max_window_minutes = max(app.config['RATE_LIMIT_DURATION'], app.config['READ_RATE_LIMIT_DURATION'])
+        event_cutoff = (now - timedelta(minutes=max_window_minutes)).strftime('%Y-%m-%d %H:%M:%S.%f')
+        block_cutoff = (now - timedelta(minutes=app.config['COOLDOWN_PERIOD'])).strftime('%Y-%m-%d %H:%M:%S.%f')
+        db.execute('DELETE FROM rate_limit_events WHERE created_at < ?', (event_cutoff,))
+        db.execute('DELETE FROM rate_limit_blocks WHERE blocked_at < ?', (block_cutoff,))
         db.commit()
 
 # Encryption Functions
@@ -212,6 +233,8 @@ def derive_key_from_password(password, salt=None):
 
 def parse_expiry(value):
     """Read ISO timestamps and the legacy naive timestamp format."""
+    if not isinstance(value, str):
+        raise ValueError("Invalid expiry timestamp")
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError:
@@ -219,32 +242,37 @@ def parse_expiry(value):
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
 
 # Rate Limiting
-def is_rate_limited(ip, limit=None, duration=None):
+def is_rate_limited(bucket, limit=None, duration=None):
     """Check if the user with the given IP address is rate-limited.
 
     Parameters:
-        ip (str): The IP address of the user.
+        bucket (str): The client, endpoint, and method rate-limit bucket.
 
     Returns:
         bool: True if the user is rate-limited, False otherwise.
     """
-    now = datetime.now()
-    data = rate_limit_data[ip]
-    timestamps = data["timestamps"]
-
+    now = datetime.now(timezone.utc)
     limit = limit or app.config['RATE_LIMIT']
     duration = duration or app.config['RATE_LIMIT_DURATION']
-    while timestamps and timestamps[0] < now - timedelta(minutes=duration):
-        timestamps.pop(0)
-
-    if data["last_limit_hit"] and now < data["last_limit_hit"] + timedelta(minutes=app.config['COOLDOWN_PERIOD']):
+    now_text = now.strftime('%Y-%m-%d %H:%M:%S.%f')
+    cutoff = (now - timedelta(minutes=duration)).strftime('%Y-%m-%d %H:%M:%S.%f')
+    blocked_cutoff = (now - timedelta(minutes=app.config['COOLDOWN_PERIOD'])).strftime('%Y-%m-%d %H:%M:%S.%f')
+    db = get_db()
+    db.execute('BEGIN IMMEDIATE')
+    db.execute('DELETE FROM rate_limit_events WHERE created_at < ?', (cutoff,))
+    db.execute('DELETE FROM rate_limit_blocks WHERE blocked_at < ?', (blocked_cutoff,))
+    if db.execute('SELECT 1 FROM rate_limit_blocks WHERE bucket = ?', (bucket,)).fetchone():
+        db.commit()
         return True
 
-    if len(timestamps) >= limit:
-        data["last_limit_hit"] = now
+    count = db.execute('SELECT COUNT(*) FROM rate_limit_events WHERE bucket = ? AND created_at >= ?', (bucket, cutoff)).fetchone()[0]
+    if count >= limit:
+        db.execute('INSERT OR REPLACE INTO rate_limit_blocks (bucket, blocked_at) VALUES (?, ?)', (bucket, now_text))
+        db.commit()
         return True
 
-    timestamps.append(now)
+    db.execute('INSERT INTO rate_limit_events (bucket, created_at) VALUES (?, ?)', (bucket, now_text))
+    db.commit()
     return False
 
 def rate_limit(func):
@@ -300,11 +328,6 @@ def validate_password(session, request):
         str: The validated password.
     """
     return request.form.get('password', '').strip()
-
-# Scheduler Setup
-scheduler = BackgroundScheduler()
-scheduler.add_job(func=delete_expired_texts, trigger="interval", minutes=1)
-scheduler.start()
 
 # Request Handlers
 @app.before_request
@@ -388,7 +411,9 @@ def show_text(url_name):
     if result:
         text, expiry_time = result
         remaining_time = (expiry_time - datetime.now(timezone.utc)).total_seconds()
-        return render_template('shared_text.html', text=text, url_name=url_name, remaining_time=remaining_time)
+        response = make_response(render_template('shared_text.html', text=text, url_name=url_name, remaining_time=remaining_time))
+        response.headers['Cache-Control'] = 'no-store, private'
+        return response
     else:
         return render_template('404.html'), 404
 
@@ -403,7 +428,7 @@ def get_text(url_name):
 
     if result:
         text, expiry_time = result
-        return text, 200, {'Content-Type': 'text/plain'}
+        return text, 200, {'Content-Type': 'text/plain', 'Cache-Control': 'no-store, private'}
 
     return "Text not found or expired", 404
 
@@ -426,10 +451,18 @@ def page_not_found(e):
 
 @app.errorhandler(Exception)
 def handle_exception(e):
-    logging.error(f"Exception: {e}")
+    if isinstance(e, HTTPException):
+        return e
+    logger.exception("Unhandled application exception")
     return jsonify({"error": "An unexpected error occurred. Please try again."}), 500
 
 if __name__ == '__main__':
     with app.app_context():
         init_db()
-    app.run(debug=False)
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(func=delete_expired_texts, trigger="interval", minutes=1)
+    scheduler.start()
+    try:
+        app.run(debug=False)
+    finally:
+        scheduler.shutdown(wait=False)

@@ -20,3 +20,16 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5s
+  bin-chan-cleanup:
+    build: .
+    image: bin-chan:latest
+    container_name: bin-chan-cleanup
+    environment:
+      FLASK_APP: app.py
+      FLASK_ENV: production
+      FLASK_DEBUG: '0'
+      DATABASE_URL: /app/db/db.sqlite3
+    volumes:
+      - /var/db:/app/db
+    command: ["python", "cleanup.py"]
+    restart: unless-stopped
