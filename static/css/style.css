@@ -238,6 +238,18 @@ button:hover,
     background: rgba(255,255,255,0.06);
 }
 
+.expiry-input {
+    width: 180px !important;
+    min-width: 120px;
+    margin: 0 !important;
+}
+
+.expiry-hint {
+    margin-top: 8px;
+    color: mintcream;
+    font-size: 13px;
+}
+
 /* Hide the native select visually but keep it in the DOM for form submission */
 .hidden-styled-dropdown {
     position: absolute !important;

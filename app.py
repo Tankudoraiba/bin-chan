@@ -262,24 +262,29 @@ def rate_limit(func):
 
 # Helper Functions
 def get_expiry_time(expiry_option):
-    """Get the expiry time based on the expiry option.
-
-    Parameters:
-        expiry_option (str): The expiry option (e.g., '10m', '1h', etc.).
-
-    Returns:
-        str: The expiry time in '%Y-%m-%d %H:%M:%S.%f' format.
-    """
-    expiry_mapping = {
-        '10m': timedelta(minutes=10),
-        '1h': timedelta(hours=1),
-        '3h': timedelta(hours=3),
-        '24h': timedelta(days=1),
-        '7d': timedelta(days=7)
-    }
-    if expiry_option not in expiry_mapping:
+    """Return an expiry timestamp for durations such as '90 minutes' or '1d 2h'."""
+    value = (expiry_option or '').strip().lower()
+    token_pattern = re.compile(r'(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)')
+    matches = list(token_pattern.finditer(value))
+    if not matches:
         raise ValueError("Invalid expiry option")
-    expiry_time = datetime.now(timezone.utc) + expiry_mapping[expiry_option]
+
+    duration_seconds = 0
+    position = 0
+    unit_seconds = {
+        'd': 86400, 'day': 86400, 'days': 86400,
+        'h': 3600, 'hr': 3600, 'hrs': 3600, 'hour': 3600, 'hours': 3600,
+        'm': 60, 'min': 60, 'mins': 60, 'minute': 60, 'minutes': 60,
+    }
+    for match in matches:
+        if value[position:match.start()].strip(' ,'):
+            raise ValueError("Invalid expiry option")
+        duration_seconds += int(match.group(1)) * unit_seconds[match.group(2)]
+        position = match.end()
+    if value[position:].strip(' ,') or duration_seconds < 60 or duration_seconds > 7 * 86400:
+        raise ValueError("Expiry must be between 1 minute and 7 days")
+
+    expiry_time = datetime.now(timezone.utc) + timedelta(seconds=duration_seconds)
     return expiry_time.strftime('%Y-%m-%d %H:%M:%S.%f')
 
 def validate_password(session, request):
