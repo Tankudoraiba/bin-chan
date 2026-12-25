@@ -53,8 +53,10 @@ body {
     margin-left: 5px;
 }
 
-.footer a:hover {
-    text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+    .footer a:hover {
+        text-decoration: underline;
+    }
 }
 
 /* Form wrapper styles */
@@ -145,11 +147,13 @@ button,
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); /* Subtle shadow */
 }
 
-button:hover,
-.copy-button:hover,
-.copy-link-button:hover,
-.return-button:hover {
-    background-color: #960000;
+@media (hover: hover) and (pointer: fine) {
+    button:hover,
+    .copy-button:hover,
+    .copy-link-button:hover,
+    .return-button:hover {
+        background-color: #960000;
+    }
 }
 
 /* Styled dropdown */
@@ -174,10 +178,12 @@ button:hover,
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); /* Subtle shadow */
 }
 
-.styled-dropdown:hover,
-.custom-dropdown:hover,
-.custom-dropdown .selected:hover {
-    background-color: #960000;
+@media (hover: hover) and (pointer: fine) {
+    .styled-dropdown:hover,
+    .custom-dropdown:hover,
+    .custom-dropdown .selected:hover {
+        background-color: #960000;
+    }
 }
 
 /* Custom dropdown styles for a rounded options list that replaces the native dropdown visually */
@@ -221,8 +227,10 @@ button:hover,
     display: block;
 }
 /* Also show options while hovering; this makes the options disappear when the mouse leaves */
-.custom-dropdown:hover .options {
-    display: block;
+@media (hover: hover) and (pointer: fine) {
+    .custom-dropdown:hover .options {
+        display: block;
+    }
 }
 .custom-dropdown .option {
     padding: 8px 10px;
@@ -234,8 +242,10 @@ button:hover,
     margin: 4px 8px;
     white-space: nowrap;
 }
-.custom-dropdown .option:hover {
-    background: rgba(255,255,255,0.06);
+@media (hover: hover) and (pointer: fine) {
+    .custom-dropdown .option:hover {
+        background: rgba(255,255,255,0.06);
+    }
 }
 
 .expiry-input {
@@ -339,10 +349,12 @@ button:hover,
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); /* Subtle shadow */
 }
 
-.copy-button:hover,
-.copy-link-button:hover,
-.return-button:hover {
-    background-color: #960000;
+@media (hover: hover) and (pointer: fine) {
+    .copy-button:hover,
+    .copy-link-button:hover,
+    .return-button:hover {
+        background-color: #960000;
+    }
 }
 
 .green-bg {
