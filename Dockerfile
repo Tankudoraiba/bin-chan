@@ -13,13 +13,13 @@ WORKDIR /app
 # Copy requirements.txt first to leverage Docker cache
 COPY requirements.txt ./
 
-# Install dependencies and utilities (vim and curl)
-RUN apk update && apk add --no-cache vim curl tzdata \
+# Install runtime utilities
+RUN apk add --no-cache curl tzdata \
     && cp /usr/share/zoneinfo/${TZ} /etc/localtime \
     && echo "${TZ}" > /etc/timezone
 
-# Install Python dependencies and gunicorn
-RUN pip install --no-cache-dir -r requirements.txt gunicorn
+# Install Python dependencies
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application files into the container with correct ownership
 COPY . .
