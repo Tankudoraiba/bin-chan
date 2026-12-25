@@ -1,3 +1,5 @@
+![Bin-chan](static/images/logo.png)
+
 # Bin-chan
 
 Every paste is encrypted in the browser before upload. Flask stores authenticated ciphertext. The opt-in `/text/<id>` endpoint decrypts public name-derived and password-protected pastes for terminal use. In password mode, that request sends the password to the server; use it only when you trust the server and use HTTPS. Fragment-key pastes remain decryptable only by the browser or local client.
