@@ -1,6 +1,8 @@
 services:
   bin-chan:
     build: .
+    image: bin-chan:latest
+    container_name: bin-chan
     ports:
       - "1972:1972"
     environment:

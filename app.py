@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from functools import wraps
 
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, g, jsonify, render_template, request, send_from_directory
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -149,6 +149,16 @@ def index():
 @app.get("/not-found")
 def not_found_page():
     return render_template("404.html"), 404
+
+
+@app.get("/robots.txt")
+def robots_txt():
+    return send_from_directory(os.path.join(app.root_path, "static", "files"), "robots.txt", mimetype="text/plain")
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    return send_from_directory(os.path.join(app.root_path, "static", "files"), "sitemap.xml", mimetype="application/xml")
 
 
 @app.get("/<paste_id>")
