@@ -241,10 +241,10 @@ button:hover,
 .expiry-input {
     box-sizing: border-box;
     display: block;
-    width: 108px !important;
+    width: 112px !important;
     min-width: 0;
-    height: 28px;
-    max-height: 28px;
+    height: 32px;
+    max-height: 32px;
     margin: 0 !important;
     padding: 2px 6px !important;
     border: 0 !important;
