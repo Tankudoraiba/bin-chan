@@ -41,8 +41,9 @@ The app listens on port 1972 and stores its SQLite database in the named `bin-ch
 | `RATE_LIMIT_WINDOW` | `60` | Rate limit window in seconds |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of trusted reverse proxies adding forwarded client address/protocol headers |
 | `BURN_AFTER_READING` | `true` | Whether requested burn-after-reading is honored |
+| `CLEANUP_INTERVAL` | `60` | Seconds between automatic expired-paste cleanup runs |
 
-Pastes can expire from one minute through seven days. The familiar expiry field accepts values such as `10m`, `90 minutes`, or `2h 30m`. Expired rows are removed as requests arrive; run `flask --app app cleanup` periodically for proactive cleanup.
+Pastes can expire from one minute through seven days. The familiar expiry field accepts values such as `10m`, `90 minutes`, or `2h 30m`. Docker Compose runs a small cleanup process that removes expired rows every `CLEANUP_INTERVAL` seconds. Expiry is also enforced immediately when a paste is requested. For a manual cleanup, run `flask --app app cleanup` in the application container.
 
 ## Backups and database
 

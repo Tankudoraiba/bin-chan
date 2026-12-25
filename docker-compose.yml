@@ -15,6 +15,17 @@ services:
       RATE_LIMIT_WINDOW: ${RATE_LIMIT_WINDOW:-60}
       TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
       BURN_AFTER_READING: ${BURN_AFTER_READING:-true}
+      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-60}
+    volumes:
+      - bin-chan-data:/data
+    restart: unless-stopped
+  bin-chan-cleanup:
+    image: bin-chan:latest
+    container_name: bin-chan-cleanup
+    command: ["flask", "--app", "app", "cleanup-loop"]
+    environment:
+      DATABASE_URL: /data/bin-chan.sqlite3
+      CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-60}
     volumes:
       - bin-chan-data:/data
     restart: unless-stopped

@@ -3,6 +3,7 @@ import base64
 import os
 import re
 import sqlite3
+import time
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
@@ -27,6 +28,7 @@ app.config.update(
     PASSWORD_READ_RATE_LIMIT=int(os.environ.get("PASSWORD_READ_RATE_LIMIT", "10")),
     TRUSTED_PROXY_COUNT=int(os.environ.get("TRUSTED_PROXY_COUNT", "0")),
     BURN_AFTER_READING=os.environ.get("BURN_AFTER_READING", "true").lower() == "true",
+    CLEANUP_INTERVAL=int(os.environ.get("CLEANUP_INTERVAL", "60")),
 )
 if app.config["TRUSTED_PROXY_COUNT"] > 0:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=app.config["TRUSTED_PROXY_COUNT"], x_proto=app.config["TRUSTED_PROXY_COUNT"])
@@ -126,7 +128,6 @@ def initialize():
     if not getattr(app, "_db_ready", False):
         init_db()
         app._db_ready = True
-    get_db().execute("DELETE FROM pastes WHERE expires_at<=?", (int(datetime.now(timezone.utc).timestamp()),))
 
 
 @app.after_request
@@ -304,6 +305,22 @@ def cleanup():
     init_db()
     deleted = get_db().execute("DELETE FROM pastes WHERE expires_at<=?", (int(datetime.now(timezone.utc).timestamp()),)).rowcount
     print(f"Removed {deleted} expired pastes")
+
+
+@app.cli.command("cleanup-loop")
+def cleanup_loop():
+    """Periodically remove expired rows even when the web app is idle."""
+    interval = max(1, app.config["CLEANUP_INTERVAL"])
+    while True:
+        with app.app_context():
+            init_db()
+            deleted = get_db().execute(
+                "DELETE FROM pastes WHERE expires_at<=?",
+                (int(datetime.now(timezone.utc).timestamp()),),
+            ).rowcount
+            if deleted:
+                app.logger.info("Removed %s expired pastes", deleted)
+        time.sleep(interval)
 
 
 @app.errorhandler(413)
