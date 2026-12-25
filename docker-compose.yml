@@ -23,6 +23,8 @@ services:
     image: bin-chan:latest
     container_name: bin-chan-cleanup
     command: ["flask", "--app", "app", "cleanup-loop"]
+    healthcheck:
+      disable: true
     environment:
       DATABASE_URL: /data/bin-chan.sqlite3
       CLEANUP_INTERVAL: ${CLEANUP_INTERVAL:-60}
