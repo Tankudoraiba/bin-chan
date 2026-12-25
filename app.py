@@ -57,6 +57,8 @@ def close_db(exception=None):
     if db is not None:
         db.close()
 
+app.teardown_appcontext(close_db)
+
 def init_db():
     """Initialize the database and create necessary tables if they don't exist.
     """
