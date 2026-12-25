@@ -33,3 +33,5 @@ services:
       - /var/db:/app/db
     command: ["python", "cleanup.py"]
     restart: unless-stopped
+    healthcheck:
+      disable: true

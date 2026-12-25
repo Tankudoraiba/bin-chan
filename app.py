@@ -178,6 +178,7 @@ def delete_expired_texts():
                 expired_ids.append((row['id'],))
         if expired_ids:
             db.executemany('DELETE FROM texts WHERE id = ?', expired_ids)
+            logger.info("Removed %d expired or invalid text rows", len(expired_ids))
 
         max_window_minutes = max(app.config['RATE_LIMIT_DURATION'], app.config['READ_RATE_LIMIT_DURATION'])
         event_cutoff = (now - timedelta(minutes=max_window_minutes)).strftime('%Y-%m-%d %H:%M:%S.%f')
